@@ -30,6 +30,8 @@ const (
 	SortByLastSeenDesc
 	SortByLastSeenAsc
 	SortManual
+	SortByUsageDesc
+	SortByUsageAsc
 )
 
 func (m SortMode) String() string {
@@ -42,6 +44,10 @@ func (m SortMode) String() string {
 		return "Last SSH ↑"
 	case SortByLastSeenDesc:
 		return "Last SSH ↓"
+	case SortByUsageDesc:
+		return "Usage ↓"
+	case SortByUsageAsc:
+		return "Usage ↑"
 	case SortManual:
 		return "Manual"
 	default:
@@ -49,7 +55,8 @@ func (m SortMode) String() string {
 	}
 }
 
-// ToggleField cycles Alias → LastSeen → Manual → Alias, preserving direction between Alias and LastSeen.
+// ToggleField cycles Alias → LastSeen → Usage → Manual → Alias, preserving direction between
+// Alias and LastSeen. Usage always starts with the most used servers first.
 func (m SortMode) ToggleField() SortMode {
 	switch m {
 	case SortByAliasAsc:
@@ -57,6 +64,8 @@ func (m SortMode) ToggleField() SortMode {
 	case SortByAliasDesc:
 		return SortByLastSeenDesc
 	case SortByLastSeenAsc, SortByLastSeenDesc:
+		return SortByUsageDesc
+	case SortByUsageDesc, SortByUsageAsc:
 		return SortManual
 	case SortManual:
 		return SortByAliasAsc
@@ -76,6 +85,10 @@ func (m SortMode) Reverse() SortMode {
 		return SortByLastSeenDesc
 	case SortByLastSeenDesc:
 		return SortByLastSeenAsc
+	case SortByUsageDesc:
+		return SortByUsageAsc
+	case SortByUsageAsc:
+		return SortByUsageDesc
 	case SortManual:
 		return SortManual
 	default:
@@ -107,8 +120,8 @@ func manualLess(si, sj domain.Server) bool {
 // sortServersForUI sorts servers according to the rules required by the UI.
 // Pinned servers are always at the top, ordered by pinned date (newest first),
 // or by manual position in manual mode.
-// Unpinned servers are sorted by the selected mode. "Never" (zero time) goes to
-// the bottom when sorting by last seen asc/desc accordingly. Ties break by Alias asc.
+// Unpinned servers are sorted by the selected mode. "Never" (zero time or zero
+// SSH count) goes to the bottom when sorting by last seen or usage. Ties break by Alias asc.
 func sortServersForUI(servers []domain.Server, mode SortMode) {
 	sort.SliceStable(servers, func(i, j int) bool {
 		si, sj := servers[i], servers[j]
@@ -143,6 +156,19 @@ func sortServersForUI(servers []domain.Server, mode SortMode) {
 				return si.LastSeen.Before(sj.LastSeen)
 			}
 			// tie-break by alias asc
+			return strings.ToLower(si.Alias) < strings.ToLower(sj.Alias)
+		case SortByUsageDesc, SortByUsageAsc:
+			ci, cj := si.SSHCount, sj.SSHCount
+			if (ci == 0) != (cj == 0) {
+				// never-used servers stay at the bottom in either direction
+				return ci != 0
+			}
+			if ci != cj {
+				if mode == SortByUsageDesc {
+					return ci > cj
+				}
+				return ci < cj
+			}
 			return strings.ToLower(si.Alias) < strings.ToLower(sj.Alias)
 		case SortByAliasAsc:
 			return strings.ToLower(si.Alias) < strings.ToLower(sj.Alias)

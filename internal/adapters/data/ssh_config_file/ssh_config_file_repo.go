@@ -16,6 +16,7 @@ package ssh_config_file
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/Adembc/lazyssh/internal/core/domain"
 	"github.com/Adembc/lazyssh/internal/core/ports"
@@ -60,7 +61,7 @@ func (r *Repository) ListServers(query string) ([]domain.Server, error) {
 	}
 
 	servers := r.toDomainServer(cfg)
-	metadata, err := r.metadataManager.loadAll()
+	metadata, err := r.metadataManager.loadForServers(servers)
 	if err != nil {
 		r.logger.Warnf("Failed to load metadata: %v", err)
 		metadata = make(map[string]ServerMetadata)
@@ -165,7 +166,22 @@ func (r *Repository) SetOrder(aliases []string) error {
 	return r.metadataManager.setOrder(aliases)
 }
 
-// RecordSSH increments the SSH access count and updates the last seen timestamp for a server.
-func (r *Repository) RecordSSH(alias string) error {
-	return r.metadataManager.recordSSH(alias)
+// RecordSSH records a completed SSH session: access count, last seen, session time and history.
+func (r *Repository) RecordSSH(alias string, session time.Duration) error {
+	return r.metadataManager.recordSSH(alias, session)
+}
+
+// RecordSSHFailure records a connection attempt that ssh itself could not complete.
+func (r *Repository) RecordSSHFailure(alias, reason string) error {
+	return r.metadataManager.recordSSHFailure(alias, reason)
+}
+
+// RecordPing records the result of a reachability check.
+func (r *Repository) RecordPing(alias string, up bool, latency time.Duration) error {
+	return r.metadataManager.recordPing(alias, up, latency)
+}
+
+// RecordForward counts a started port forward and remembers its settings.
+func (r *Repository) RecordForward(alias string, settings domain.ForwardSettings) error {
+	return r.metadataManager.recordForward(alias, settings)
 }

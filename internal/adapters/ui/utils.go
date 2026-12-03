@@ -94,8 +94,12 @@ func formatServerLine(s domain.Server, serial, serialWidth int) (primary, second
 	if isFwd {
 		fCol = "[#A0FFA0]" + fCol + "[-]"
 	}
-	// Use a consistent color for alias; host/IP fixed width; then forwarding column
-	primary = fmt.Sprintf("%s %s [white::b]%-12s[-] [#AAAAAA]%-18s[-] %s [#888888]Last SSH: %s[-]  %s", serialCol, icon, s.Alias, s.Host, fCol, humanizeDuration(s.LastSeen), renderTagBadgesForList(s.Tags))
+	healthCol := cellPad("", 2)
+	if s.Failing() {
+		healthCol = "[" + colorFailure + "]" + cellPad("●", 2) + "[-]"
+	}
+	// Use a consistent color for alias; host/IP fixed width; then forwarding and health columns
+	primary = fmt.Sprintf("%s %s [white::b]%-12s[-] [#AAAAAA]%-18s[-] %s%s [#888888]Last SSH: %s[-]  %s", serialCol, icon, s.Alias, s.Host, fCol, healthCol, humanizeDuration(s.LastSeen), renderTagBadgesForList(s.Tags))
 	secondary = ""
 	return
 }

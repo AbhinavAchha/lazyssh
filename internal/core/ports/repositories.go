@@ -14,7 +14,11 @@
 
 package ports
 
-import "github.com/Adembc/lazyssh/internal/core/domain"
+import (
+	"time"
+
+	"github.com/Adembc/lazyssh/internal/core/domain"
+)
 
 type ServerRepository interface {
 	ListServers(query string) ([]domain.Server, error)
@@ -23,5 +27,8 @@ type ServerRepository interface {
 	DeleteServer(server domain.Server) error
 	SetPinned(alias string, pinned bool) error
 	SetOrder(aliases []string) error
-	RecordSSH(alias string) error
+	RecordSSH(alias string, session time.Duration) error
+	RecordSSHFailure(alias, reason string) error
+	RecordPing(alias string, up bool, latency time.Duration) error
+	RecordForward(alias string, settings domain.ForwardSettings) error
 }

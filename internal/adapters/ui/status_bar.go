@@ -20,7 +20,7 @@ import (
 )
 
 func DefaultStatusText() string {
-	return "[white]↑↓[-] Navigate  • [white]J/K[-] Move  • [white]Enter[-] SSH  • [white]f[-] Forward  • [white]x[-] Stop Forward  • [white]c[-] Copy SSH  • [white]a[-] Add  • [white]e[-] Edit  • [white]g[-] Ping  • [white]d[-] Delete  • [white]p[-] Pin/Unpin  • [white]/[-] Search  • [white]q[-] Quit"
+	return "[white]↑↓[-] Navigate  • [white]0-9[-] Jump  • [white]Enter[-] SSH  • [white]/[-] Search  • [white]a[-] Add  • [white]e[-] Edit  • [white]s[-] Sort  • [#87AFD7::b]?[-::-] [#87AFD7]All keys[-]  • [white]q[-] Quit"
 }
 
 func NewStatusBar() *tview.TextView {

@@ -16,6 +16,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -57,6 +58,12 @@ func (t *tui) handleGlobalKeys(event *tcell.EventKey) *tcell.EventKey {
 		return nil
 	case '/':
 		t.handleSearchFocus()
+		return nil
+	case '?':
+		t.showHelp()
+		return nil
+	case 'i':
+		t.showStats()
 		return nil
 	case 'a':
 		t.handleServerAdd()
@@ -193,7 +200,6 @@ func (t *tui) handleServerMove(delta int) {
 		t.showStatusTemp("Sort: " + t.sortMode.String())
 	}
 	t.refreshServerList()
-	t.serverList.SelectAlias(server.Alias)
 }
 
 func (t *tui) handleSortToggle() {
@@ -406,6 +412,7 @@ func (t *tui) handlePingSelected() {
 		go func() {
 			up, dur, err := t.serverService.Ping(server)
 			t.app.QueueUpdateDraw(func() {
+				t.refreshServerList()
 				if err != nil {
 					t.showStatusTempColor(fmt.Sprintf("Ping %s: DOWN (%v)", alias, err), "#FF6B6B")
 					return
@@ -550,6 +557,17 @@ func (t *tui) showPortForwardForm(server domain.Server) {
 	hostPortVal := ""
 	bindAddrVal := ""
 
+	if last := server.Stats.LastForward; last != nil {
+		currentTypeIdx = max(0, slices.Index(typeChoices, last.Type))
+		currentModeIdx = max(0, slices.Index(modeChoices, last.Mode))
+		portVal = last.Port
+		if last.Host != "" {
+			hostVal = last.Host
+		}
+		hostPortVal = last.HostPort
+		bindAddrVal = last.BindAddress
+	}
+
 	form := tview.NewForm()
 	form.SetBorder(true).
 		SetTitle(fmt.Sprintf(" Port Forwarding: %s ", server.Alias)).
@@ -640,6 +658,14 @@ func (t *tui) showPortForwardForm(server domain.Server) {
 
 		onlyForward := modeChoices[currentModeIdx] == ForwardModeOnlyForward
 		alias := server.Alias
+		_ = t.serverService.RecordForward(alias, domain.ForwardSettings{
+			Type:        ft,
+			Port:        portVal,
+			Host:        hostVal,
+			HostPort:    hostPortVal,
+			BindAddress: bindAddrVal,
+			Mode:        modeChoices[currentModeIdx],
+		})
 		if onlyForward {
 			t.returnToMain()
 			t.showStatusTemp("Starting port forward…")
@@ -661,6 +687,7 @@ func (t *tui) showPortForwardForm(server domain.Server) {
 			_ = t.serverService.SSHWithArgs(alias, args)
 		})
 		t.returnToMain()
+		t.refreshServerList()
 	})
 	form.AddButton("Cancel", func() { t.returnToMain() })
 	form.SetCancelFunc(func() { t.returnToMain() })
@@ -689,9 +716,13 @@ func (t *tui) refreshServerList() {
 	if t.searchBar != nil {
 		query = t.searchBar.InputField.GetText()
 	}
+	selected, hadSelection := t.serverList.GetSelectedServer()
 	filtered, _ := t.serverService.ListServers(query)
 	sortServersForUI(filtered, t.sortMode)
 	t.serverList.UpdateServers(filtered)
+	if hadSelection {
+		t.serverList.SelectAlias(selected.Alias)
+	}
 }
 
 func (t *tui) returnToMain() {

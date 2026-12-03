@@ -16,6 +16,7 @@ package services
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -164,43 +165,59 @@ func (s *serverService) SetOrder(aliases []string) error {
 
 // SSH starts an interactive SSH session to the given alias using the system's ssh client.
 func (s *serverService) SSH(alias string) error {
-	s.logger.Infow("ssh start", "alias", alias)
-	cmd := exec.Command("ssh", alias)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		s.logger.Errorw("ssh command failed", "alias", alias, "error", err)
-		return err
-	}
-
-	if err := s.serverRepository.RecordSSH(alias); err != nil {
-		s.logger.Errorw("failed to record ssh metadata", "alias", alias, "error", err)
-	}
-
-	s.logger.Infow("ssh end", "alias", alias)
-	return nil
+	return s.runSSH(alias, nil)
 }
 
 // SSHWithArgs runs system ssh with provided extra args (e.g., -L/-R/-D) for the given alias.
 func (s *serverService) SSHWithArgs(alias string, extraArgs []string) error {
-	s.logger.Infow("ssh start (with args)", "alias", alias, "args", extraArgs)
-	args := append([]string{}, extraArgs...)
-	args = append(args, alias)
+	return s.runSSH(alias, extraArgs)
+}
+
+// sshConnectionFailedExitCode is what ssh exits with when it fails itself (unreachable host,
+// auth failure, ...); any other non-zero code is passed through from the remote session.
+const sshConnectionFailedExitCode = 255
+
+func (s *serverService) runSSH(alias string, extraArgs []string) error {
+	s.logger.Infow("ssh start", "alias", alias, "args", extraArgs)
+	args := append(append([]string{}, extraArgs...), alias)
 	// #nosec G204
 	cmd := exec.Command("ssh", args...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		s.logger.Errorw("ssh (with args) failed", "alias", alias, "error", err)
+
+	start := time.Now()
+	err := cmd.Run()
+	session := time.Since(start)
+
+	var exitErr *exec.ExitError
+	remoteExit := errors.As(err, &exitErr) && exitErr.ExitCode() != sshConnectionFailedExitCode
+	if err != nil && !remoteExit {
+		s.logger.Errorw("ssh connection failed", "alias", alias, "error", err)
+		if recErr := s.serverRepository.RecordSSHFailure(alias, err.Error()); recErr != nil {
+			s.logger.Errorw("failed to record ssh failure", "alias", alias, "error", recErr)
+		}
 		return err
 	}
-	if err := s.serverRepository.RecordSSH(alias); err != nil {
-		s.logger.Errorw("failed to record ssh metadata", "alias", alias, "error", err)
+
+	if recErr := s.serverRepository.RecordSSH(alias, session); recErr != nil {
+		s.logger.Errorw("failed to record ssh metadata", "alias", alias, "error", recErr)
 	}
-	s.logger.Infow("ssh end (with args)", "alias", alias)
+	if err != nil {
+		s.logger.Infow("ssh session ended with non-zero remote exit", "alias", alias, "error", err)
+		return err
+	}
+	s.logger.Infow("ssh end", "alias", alias, "duration", session)
 	return nil
+}
+
+// RecordForward counts a started port forward and remembers its settings for next time.
+func (s *serverService) RecordForward(alias string, settings domain.ForwardSettings) error {
+	err := s.serverRepository.RecordForward(alias, settings)
+	if err != nil {
+		s.logger.Errorw("failed to record forward", "error", err, "alias", alias)
+	}
+	return err
 }
 
 // StartForward starts ssh port forwarding in the background and tracks the process.
@@ -318,10 +335,16 @@ func (s *serverService) IsForwarding(alias string) bool {
 	return len(s.forwards[alias]) > 0
 }
 
-// Ping checks if the server is reachable on its SSH port.
+// Ping checks if the server is reachable on its SSH port and records the result.
 func (s *serverService) Ping(server domain.Server) (bool, time.Duration, error) {
-	start := time.Now()
+	up, latency, err := s.dial(server)
+	if recErr := s.serverRepository.RecordPing(server.Alias, up, latency); recErr != nil {
+		s.logger.Errorw("failed to record ping", "alias", server.Alias, "error", recErr)
+	}
+	return up, latency, err
+}
 
+func (s *serverService) dial(server domain.Server) (bool, time.Duration, error) {
 	host, port, ok := resolveSSHDestination(server.Alias)
 	if !ok {
 
@@ -338,6 +361,7 @@ func (s *serverService) Ping(server domain.Server) (bool, time.Duration, error) 
 	addr := net.JoinHostPort(host, fmt.Sprintf("%d", port))
 
 	dialer := net.Dialer{Timeout: 3 * time.Second}
+	start := time.Now()
 	conn, err := dialer.Dial("tcp", addr)
 	if err != nil {
 		return false, time.Since(start), err

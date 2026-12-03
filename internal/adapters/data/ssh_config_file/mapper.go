@@ -312,9 +312,54 @@ func (r *Repository) mergeMetadata(servers []domain.Server, metadata map[string]
 					servers[i].PinnedAt = pinnedAt
 				}
 			}
+
+			servers[i].Stats = statsFromMetadata(meta)
 		}
 	}
 	return servers
+}
+
+func statsFromMetadata(meta ServerMetadata) domain.ServerStats {
+	stats := domain.ServerStats{
+		AddedAt:           parseRFC3339(meta.AddedAt),
+		TotalSessionTime:  time.Duration(meta.TotalSessionSeconds) * time.Second,
+		LastSessionTime:   time.Duration(meta.LastSessionSeconds) * time.Second,
+		FailCount:         meta.FailCount,
+		LastFailureAt:     parseRFC3339(meta.LastFailureAt),
+		LastFailureReason: meta.LastFailureReason,
+		LastPingAt:        parseRFC3339(meta.LastPingAt),
+		LastPingUp:        meta.LastPingUp,
+		LastPingLatency:   time.Duration(meta.LastPingMs) * time.Millisecond,
+		LastUpAt:          parseRFC3339(meta.LastUpAt),
+		ForwardCount:      meta.ForwardCount,
+	}
+	for _, s := range meta.History {
+		if t := parseRFC3339(s); !t.IsZero() {
+			stats.ConnectHistory = append(stats.ConnectHistory, t)
+		}
+	}
+	if f := meta.LastForward; f != nil {
+		stats.LastForward = &domain.ForwardSettings{
+			Type:        f.Type,
+			Port:        f.Port,
+			Host:        f.Host,
+			HostPort:    f.HostPort,
+			BindAddress: f.BindAddress,
+			Mode:        f.Mode,
+		}
+	}
+	return stats
+}
+
+func parseRFC3339(s string) time.Time {
+	if s == "" {
+		return time.Time{}
+	}
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
 }
 
 // convertConfigForwardToCLIFormat converts SSH config format forwarding spec to CLI format.

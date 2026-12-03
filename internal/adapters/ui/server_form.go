@@ -2045,6 +2045,8 @@ func (sf *ServerForm) serversDiffer(a, b domain.Server) bool {
 		"LastSeen": true, // Metadata field
 		"PinnedAt": true, // Metadata field
 		"SSHCount": true, // Metadata field
+		"Order":    true, // Metadata field
+		"Stats":    true, // Metadata field
 	}
 
 	// Iterate through all fields
@@ -2251,6 +2253,8 @@ func (sf *ServerForm) dataToServer(data ServerFormData) domain.Server {
 		server.PinnedAt = sf.original.PinnedAt
 		server.LastSeen = sf.original.LastSeen
 		server.SSHCount = sf.original.SSHCount
+		server.Order = sf.original.Order
+		server.Stats = sf.original.Stats
 		// Also preserve Aliases (computed field)
 		server.Aliases = sf.original.Aliases
 	}

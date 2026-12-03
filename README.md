@@ -19,12 +19,13 @@ With lazyssh, you can quickly navigate, connect, manage, and transfer files betw
 - 🗑 Delete server entries safely.
 - 📌 Pin / unpin servers to keep favorites at the top.
 - 🏓 Ping server to check status.
+- 📊 Usage statistics: session time, connection failures, ping history, 14-day activity and a global stats screen.
 
 ### Quick Server Navigation
 - 🔍 Fuzzy search by alias, IP, or tags.
 - 🖥 One‑keypress SSH into the selected server (Enter).
 - 🏷 Tag servers (e.g., prod, dev, test) for quick filtering.
-- ↕️ Sort by alias or last SSH (toggle + reverse), or arrange servers manually.
+- ↕️ Sort by alias, last SSH or usage (toggle + reverse), or arrange servers manually.
 
 ### Advanced SSH Configuration
 - 🔗 Port forwarding (LocalForward, RemoteForward, DynamicForward).
@@ -162,24 +163,26 @@ make run
 
 ## ⌨️ Key Bindings
 
-| Key          | Action                                       |
-| ------------ | -------------------------------------------- |
-| /            | Toggle search bar                            |
-| ↑↓/jk        | Navigate servers                             |
-| 0-9          | Jump to server by number                     |
-| Shift+↑↓/KJ  | Move server up/down (switches to manual)     |
-| Enter        | SSH into selected server                     |
-| c            | Copy SSH command to clipboard                |
-| g            | Ping selected server                         |
-| r            | Refresh background data                      |
-| a            | Add server                                   |
-| e            | Edit server                                  |
-| t            | Edit tags                                    |
-| d            | Delete server                                |
-| p            | Pin/Unpin server                             |
-| s            | Cycle sort field (alias / last SSH / manual) |
-| S            | Reverse sort order                           |
-| q            | Quit                                         |
+| Key          | Action                                               |
+| ------------ | ---------------------------------------------------- |
+| /            | Toggle search bar                                    |
+| ↑↓/jk        | Navigate servers                                     |
+| 0-9          | Jump to server by number                             |
+| Shift+↑↓/KJ  | Move server up/down (switches to manual)             |
+| Enter        | SSH into selected server                             |
+| c            | Copy SSH command to clipboard                        |
+| g            | Ping selected server                                 |
+| r            | Refresh background data                              |
+| a            | Add server                                           |
+| e            | Edit server                                          |
+| t            | Edit tags                                            |
+| d            | Delete server                                        |
+| p            | Pin/Unpin server                                     |
+| s            | Cycle sort field (alias / last SSH / usage / manual) |
+| S            | Reverse sort order                                   |
+| i            | Show usage statistics                                |
+| ?            | Show all key bindings                                |
+| q            | Quit                                                 |
 
 **In Server Form:**
 | Key    | Action               |

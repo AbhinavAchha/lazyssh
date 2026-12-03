@@ -28,6 +28,7 @@ type Server struct {
 	PinnedAt      time.Time
 	SSHCount      int
 	Order         int
+	Stats         ServerStats
 
 	// Additional SSH config fields
 	// Connection and proxy settings

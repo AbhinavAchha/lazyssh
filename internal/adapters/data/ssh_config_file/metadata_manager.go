@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/Adembc/lazyssh/internal/core/domain"
@@ -31,11 +32,39 @@ type ServerMetadata struct {
 	PinnedAt string   `json:"pinned_at,omitempty"`
 	SSHCount int      `json:"ssh_count,omitempty"`
 	Order    int      `json:"order,omitempty"`
+
+	AddedAt             string   `json:"added_at,omitempty"`
+	TotalSessionSeconds int64    `json:"total_session_seconds,omitempty"`
+	LastSessionSeconds  int64    `json:"last_session_seconds,omitempty"`
+	History             []string `json:"history,omitempty"`
+
+	FailCount         int    `json:"fail_count,omitempty"`
+	LastFailureAt     string `json:"last_failure_at,omitempty"`
+	LastFailureReason string `json:"last_failure_reason,omitempty"`
+
+	LastPingAt string `json:"last_ping_at,omitempty"`
+	LastPingUp bool   `json:"last_ping_up,omitempty"`
+	LastPingMs int64  `json:"last_ping_ms,omitempty"`
+	LastUpAt   string `json:"last_up_at,omitempty"`
+
+	ForwardCount int              `json:"forward_count,omitempty"`
+	LastForward  *ForwardMetadata `json:"last_forward,omitempty"`
+}
+
+type ForwardMetadata struct {
+	Type        string `json:"type,omitempty"`
+	Port        string `json:"port,omitempty"`
+	Host        string `json:"host,omitempty"`
+	HostPort    string `json:"host_port,omitempty"`
+	BindAddress string `json:"bind_address,omitempty"`
+	Mode        string `json:"mode,omitempty"`
 }
 
 type metadataManager struct {
 	filePath string
 	logger   *zap.SugaredLogger
+	// mu serializes read-modify-write cycles; pings record results from background goroutines.
+	mu sync.Mutex
 }
 
 func newMetadataManager(filePath string, logger *zap.SugaredLogger) *metadataManager {
@@ -85,7 +114,70 @@ func (m *metadataManager) saveAll(metadata map[string]ServerMetadata) error {
 	return nil
 }
 
+// loadForServers loads all metadata and stamps AddedAt on servers lazyssh sees for the first time.
+func (m *metadataManager) loadForServers(servers []domain.Server) (map[string]ServerMetadata, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	metadata, err := m.loadAll()
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now()
+	changed := false
+	for i := range servers {
+		meta := metadata[servers[i].Alias]
+		if meta.AddedAt != "" {
+			continue
+		}
+		meta.AddedAt = earliestRecorded(meta, now).Format(time.RFC3339)
+		metadata[servers[i].Alias] = meta
+		changed = true
+	}
+
+	if changed {
+		if err := m.saveAll(metadata); err != nil {
+			m.logger.Warnw("failed to save added_at metadata", "path", m.filePath, "error", err)
+		}
+	}
+	return metadata, nil
+}
+
+// earliestRecorded returns the oldest timestamp already known for a server, so servers that
+// predate stats collection don't all look freshly added.
+func earliestRecorded(meta ServerMetadata, fallback time.Time) time.Time {
+	earliest := fallback
+	candidates := append([]string{meta.LastSeen, meta.PinnedAt}, meta.History...)
+	for _, s := range candidates {
+		if t, err := time.Parse(time.RFC3339, s); err == nil && t.Before(earliest) {
+			earliest = t
+		}
+	}
+	return earliest
+}
+
+// update applies fn to one server's metadata under the lock and saves the result.
+func (m *metadataManager) update(op, alias string, fn func(meta *ServerMetadata)) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	metadata, err := m.loadAll()
+	if err != nil {
+		m.logger.Errorw("failed to load metadata in "+op, "path", m.filePath, "alias", alias, "error", err)
+		return fmt.Errorf("load metadata: %w", err)
+	}
+
+	meta := metadata[alias]
+	fn(&meta)
+	metadata[alias] = meta
+	return m.saveAll(metadata)
+}
+
 func (m *metadataManager) updateServer(server domain.Server, oldAlias string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	metadata, err := m.loadAll()
 	if err != nil {
 		m.logger.Errorw("failed to load metadata in updateServer", "path", m.filePath, "alias", server.Alias, "old_alias", oldAlias, "error", err)
@@ -122,6 +214,9 @@ func (m *metadataManager) updateServer(server domain.Server, oldAlias string) er
 }
 
 func (m *metadataManager) deleteServer(alias string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	metadata, err := m.loadAll()
 	if err != nil {
 		m.logger.Errorw("failed to load metadata in deleteServer", "path", m.filePath, "alias", alias, "error", err)
@@ -133,24 +228,19 @@ func (m *metadataManager) deleteServer(alias string) error {
 }
 
 func (m *metadataManager) setPinned(alias string, pinned bool) error {
-	metadata, err := m.loadAll()
-	if err != nil {
-		m.logger.Errorw("failed to load metadata in setPinned", "path", m.filePath, "alias", alias, "pinned", pinned, "error", err)
-		return fmt.Errorf("load metadata: %w", err)
-	}
-
-	meta := metadata[alias]
-	if pinned {
-		meta.PinnedAt = time.Now().Format(time.RFC3339)
-	} else {
-		meta.PinnedAt = ""
-	}
-
-	metadata[alias] = meta
-	return m.saveAll(metadata)
+	return m.update("setPinned", alias, func(meta *ServerMetadata) {
+		if pinned {
+			meta.PinnedAt = time.Now().Format(time.RFC3339)
+		} else {
+			meta.PinnedAt = ""
+		}
+	})
 }
 
 func (m *metadataManager) setOrder(aliases []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	metadata, err := m.loadAll()
 	if err != nil {
 		m.logger.Errorw("failed to load metadata in setOrder", "path", m.filePath, "error", err)
@@ -170,19 +260,54 @@ func (m *metadataManager) setOrder(aliases []string) error {
 	return m.saveAll(metadata)
 }
 
-func (m *metadataManager) recordSSH(alias string) error {
-	metadata, err := m.loadAll()
-	if err != nil {
-		m.logger.Errorw("failed to load metadata in recordSSH", "path", m.filePath, "alias", alias, "error", err)
-		return fmt.Errorf("load metadata: %w", err)
-	}
+func (m *metadataManager) recordSSH(alias string, session time.Duration) error {
+	return m.update("recordSSH", alias, func(meta *ServerMetadata) {
+		now := time.Now().Format(time.RFC3339)
+		seconds := int64(session.Seconds())
+		meta.LastSeen = now
+		meta.SSHCount++
+		meta.LastSessionSeconds = seconds
+		meta.TotalSessionSeconds += seconds
+		meta.History = append(meta.History, now)
+		if extra := len(meta.History) - domain.MaxConnectHistory; extra > 0 {
+			meta.History = meta.History[extra:]
+		}
+	})
+}
 
-	meta := metadata[alias]
-	meta.LastSeen = time.Now().Format(time.RFC3339)
-	meta.SSHCount++
+func (m *metadataManager) recordSSHFailure(alias, reason string) error {
+	return m.update("recordSSHFailure", alias, func(meta *ServerMetadata) {
+		meta.FailCount++
+		meta.LastFailureAt = time.Now().Format(time.RFC3339)
+		meta.LastFailureReason = reason
+	})
+}
 
-	metadata[alias] = meta
-	return m.saveAll(metadata)
+func (m *metadataManager) recordPing(alias string, up bool, latency time.Duration) error {
+	return m.update("recordPing", alias, func(meta *ServerMetadata) {
+		now := time.Now().Format(time.RFC3339)
+		meta.LastPingAt = now
+		meta.LastPingUp = up
+		meta.LastPingMs = 0
+		if up {
+			meta.LastPingMs = latency.Milliseconds()
+			meta.LastUpAt = now
+		}
+	})
+}
+
+func (m *metadataManager) recordForward(alias string, settings domain.ForwardSettings) error {
+	return m.update("recordForward", alias, func(meta *ServerMetadata) {
+		meta.ForwardCount++
+		meta.LastForward = &ForwardMetadata{
+			Type:        settings.Type,
+			Port:        settings.Port,
+			Host:        settings.Host,
+			HostPort:    settings.HostPort,
+			BindAddress: settings.BindAddress,
+			Mode:        settings.Mode,
+		}
+	})
 }
 
 func (m *metadataManager) ensureDirectory() error {

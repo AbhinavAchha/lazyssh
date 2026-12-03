@@ -17,6 +17,7 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Adembc/lazyssh/internal/core/domain"
 	"github.com/gdamore/tcell/v2"
@@ -58,10 +59,6 @@ func renderTagChips(tags []string) string {
 }
 
 func (sd *ServerDetails) UpdateServer(server domain.Server) {
-	lastSeen := server.LastSeen.Format("2006-01-02 15:04:05")
-	if server.LastSeen.IsZero() {
-		lastSeen = "Never"
-	}
 	serverKey := strings.Join(server.IdentityFiles, ", ")
 
 	pinnedStr := "true"
@@ -83,10 +80,10 @@ func (sd *ServerDetails) UpdateServer(server domain.Server) {
 	}
 
 	text := fmt.Sprintf(
-		"[::b]%s[-]\n\n[::b]Basic Settings:[-]\n  Host: [white]%s[-]\n  User: [white]%s[-]\n  Port: [white]%s[-]\n  Key:  [white]%s[-]\n  Tags: %s\n  Pinned: [white]%s[-]\n  Last SSH: %s\n  SSH Count: [white]%d[-]\n",
+		"[::b]%s[-]\n\n[::b]Basic Settings:[-]\n  Host: [white]%s[-]\n  User: [white]%s[-]\n  Port: [white]%s[-]\n  Key:  [white]%s[-]\n  Tags: %s\n  Pinned: [white]%s[-]\n",
 		aliasText, hostText, userText, portText,
-		serverKey, tagsText, pinnedStr,
-		lastSeen, server.SSHCount)
+		serverKey, tagsText, pinnedStr)
+	text += activityText(server, time.Now())
 
 	// Advanced settings section (only show non-empty fields)
 	// Organized by logical grouping for better readability

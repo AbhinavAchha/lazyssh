@@ -30,6 +30,7 @@ type ServerService interface {
 	SSH(alias string) error
 	SSHWithArgs(alias string, extraArgs []string) error
 	StartForward(alias string, extraArgs []string) (int, error)
+	RecordForward(alias string, settings domain.ForwardSettings) error
 	StopForwarding(alias string) error
 	IsForwarding(alias string) bool
 	Ping(server domain.Server) (bool, time.Duration, error)
