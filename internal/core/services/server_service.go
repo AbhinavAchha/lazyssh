@@ -153,6 +153,15 @@ func (s *serverService) SetPinned(alias string, pinned bool) error {
 	return err
 }
 
+// SetOrder persists the manual display order of servers.
+func (s *serverService) SetOrder(aliases []string) error {
+	err := s.serverRepository.SetOrder(aliases)
+	if err != nil {
+		s.logger.Errorw("failed to set server order", "error", err, "count", len(aliases))
+	}
+	return err
+}
+
 // SSH starts an interactive SSH session to the given alias using the system's ssh client.
 func (s *serverService) SSH(alias string) error {
 	s.logger.Infow("ssh start", "alias", alias)

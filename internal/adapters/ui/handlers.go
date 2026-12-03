@@ -16,6 +16,7 @@ package ui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -35,12 +36,19 @@ const (
 
 	ForwardModeOnlyForward = "Only forward"
 	ForwardModeForwardSSH  = "Forward + SSH"
+
+	jumpKeyTimeout = time.Second
 )
 
 func (t *tui) handleGlobalKeys(event *tcell.EventKey) *tcell.EventKey {
 	// Don't handle global keys when search has focus
 	if t.app.GetFocus() == t.searchBar {
 		return event
+	}
+
+	if event.Key() == tcell.KeyRune && event.Rune() >= '0' && event.Rune() <= '9' {
+		t.handleJumpDigit(event.Rune())
+		return nil
 	}
 
 	switch event.Rune() {
@@ -92,6 +100,24 @@ func (t *tui) handleGlobalKeys(event *tcell.EventKey) *tcell.EventKey {
 	case 'k':
 		t.handleNavigateUp()
 		return nil
+	case 'J':
+		t.handleServerMove(1)
+		return nil
+	case 'K':
+		t.handleServerMove(-1)
+		return nil
+	}
+
+	if event.Modifiers()&tcell.ModShift != 0 {
+		//nolint:exhaustive // We only handle specific keys and pass through others
+		switch event.Key() {
+		case tcell.KeyDown:
+			t.handleServerMove(1)
+			return nil
+		case tcell.KeyUp:
+			t.handleServerMove(-1)
+			return nil
+		}
 	}
 
 	if event.Key() == tcell.KeyEnter {
@@ -112,6 +138,62 @@ func (t *tui) handleServerPin() {
 		_ = t.serverService.SetPinned(server.Alias, pinned)
 		t.refreshServerList()
 	}
+}
+
+// The full list is sorted by the current mode first, so moving from any mode starts from what the user sees.
+func (t *tui) handleServerMove(delta int) {
+	if t.app.GetFocus() != t.serverList {
+		return
+	}
+	server, ok := t.serverList.GetSelectedServer()
+	if !ok {
+		return
+	}
+	target := t.serverList.GetCurrentItem() + delta
+	if target < 0 || target >= len(t.serverList.servers) {
+		return
+	}
+	neighbor := t.serverList.servers[target]
+	if server.PinnedAt.IsZero() != neighbor.PinnedAt.IsZero() {
+		t.showStatusTempColor("Pinned and unpinned servers can't swap places", "#FFD580")
+		return
+	}
+
+	all, err := t.serverService.ListServers("")
+	if err != nil {
+		t.showStatusTempColor(fmt.Sprintf("Move failed: %v", err), "#FF6B6B")
+		return
+	}
+	sortServersForUI(all, t.sortMode)
+
+	aliases := make([]string, len(all))
+	from, to := -1, -1
+	for i := range all {
+		aliases[i] = all[i].Alias
+		switch all[i].Alias {
+		case server.Alias:
+			from = i
+		case neighbor.Alias:
+			to = i
+		}
+	}
+	if from < 0 || to < 0 {
+		return
+	}
+	aliases[from], aliases[to] = aliases[to], aliases[from]
+
+	if err := t.serverService.SetOrder(aliases); err != nil {
+		t.showStatusTempColor(fmt.Sprintf("Move failed: %v", err), "#FF6B6B")
+		return
+	}
+
+	if t.sortMode != SortManual {
+		t.sortMode = SortManual
+		t.updateListTitle()
+		t.showStatusTemp("Sort: " + t.sortMode.String())
+	}
+	t.refreshServerList()
+	t.serverList.SelectAlias(server.Alias)
 }
 
 func (t *tui) handleSortToggle() {
@@ -165,6 +247,35 @@ func (t *tui) handleNavigateUp() {
 		} else {
 			t.serverList.SetCurrentItem(t.serverList.GetItemCount() - 1)
 		}
+	}
+}
+
+// handleJumpDigit jumps to the server with the typed serial number. Digits typed within
+// jumpKeyTimeout of each other build up a multi-digit number; a digit that would overshoot
+// the list starts a new number instead.
+func (t *tui) handleJumpDigit(digit rune) {
+	if t.app.GetFocus() != t.serverList {
+		return
+	}
+	if time.Since(t.jumpLastKey) > jumpKeyTimeout {
+		t.jumpBuffer = ""
+	}
+	t.jumpLastKey = time.Now()
+
+	count := t.serverList.GetItemCount()
+	n, _ := strconv.Atoi(t.jumpBuffer + string(digit))
+	if n < 1 || n > count {
+		n = int(digit - '0')
+	}
+	if n < 1 || n > count {
+		t.jumpBuffer = ""
+		return
+	}
+
+	t.serverList.SetCurrentItem(n - 1)
+	t.jumpBuffer = strconv.Itoa(n)
+	if n*10 > count {
+		t.jumpBuffer = ""
 	}
 }
 

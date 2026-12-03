@@ -15,6 +15,8 @@
 package ui
 
 import (
+	"strconv"
+
 	"github.com/Adembc/lazyssh/internal/core/domain"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -71,8 +73,9 @@ func (sl *ServerList) UpdateServers(servers []domain.Server) {
 	sl.servers = servers
 	sl.List.Clear()
 
+	serialWidth := len(strconv.Itoa(len(servers)))
 	for i := range servers {
-		primary, secondary := formatServerLine(servers[i])
+		primary, secondary := formatServerLine(servers[i], i+1, serialWidth)
 		idx := i
 		sl.List.AddItem(primary, secondary, 0, func() {
 			if sl.onSelection != nil {
@@ -95,6 +98,15 @@ func (sl *ServerList) GetSelectedServer() (domain.Server, bool) {
 		return sl.servers[idx], true
 	}
 	return domain.Server{}, false
+}
+
+func (sl *ServerList) SelectAlias(alias string) {
+	for i := range sl.servers {
+		if sl.servers[i].Alias == alias {
+			sl.List.SetCurrentItem(i)
+			return
+		}
+	}
 }
 
 func (sl *ServerList) OnSelection(fn func(server domain.Server)) *ServerList {

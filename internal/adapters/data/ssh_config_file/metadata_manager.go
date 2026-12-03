@@ -30,6 +30,7 @@ type ServerMetadata struct {
 	LastSeen string   `json:"last_seen,omitempty"`
 	PinnedAt string   `json:"pinned_at,omitempty"`
 	SSHCount int      `json:"ssh_count,omitempty"`
+	Order    int      `json:"order,omitempty"`
 }
 
 type metadataManager struct {
@@ -146,6 +147,26 @@ func (m *metadataManager) setPinned(alias string, pinned bool) error {
 	}
 
 	metadata[alias] = meta
+	return m.saveAll(metadata)
+}
+
+func (m *metadataManager) setOrder(aliases []string) error {
+	metadata, err := m.loadAll()
+	if err != nil {
+		m.logger.Errorw("failed to load metadata in setOrder", "path", m.filePath, "error", err)
+		return fmt.Errorf("load metadata: %w", err)
+	}
+
+	for alias, meta := range metadata {
+		meta.Order = 0
+		metadata[alias] = meta
+	}
+	for i, alias := range aliases {
+		meta := metadata[alias]
+		meta.Order = i + 1
+		metadata[alias] = meta
+	}
+
 	return m.saveAll(metadata)
 }
 

@@ -15,6 +15,8 @@
 package ui
 
 import (
+	"time"
+
 	"github.com/gdamore/tcell/v2"
 	"go.uber.org/zap"
 
@@ -46,6 +48,9 @@ type tui struct {
 	content *tview.Flex
 
 	sortMode SortMode
+
+	jumpBuffer  string
+	jumpLastKey time.Time
 }
 
 func NewTUI(logger *zap.SugaredLogger, ss ports.ServerService, version, commit string) App {
@@ -133,6 +138,9 @@ func (t *tui) bindEvents() *tui {
 
 func (t *tui) loadInitialData() *tui {
 	servers, _ := t.serverService.ListServers("")
+	if hasManualOrder(servers) {
+		t.sortMode = SortManual
+	}
 	sortServersForUI(servers, t.sortMode)
 	t.updateListTitle()
 	t.serverList.UpdateServers(servers)

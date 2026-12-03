@@ -29,6 +29,7 @@ const (
 	SortByAliasDesc
 	SortByLastSeenDesc
 	SortByLastSeenAsc
+	SortManual
 )
 
 func (m SortMode) String() string {
@@ -41,22 +42,24 @@ func (m SortMode) String() string {
 		return "Last SSH ↑"
 	case SortByLastSeenDesc:
 		return "Last SSH ↓"
+	case SortManual:
+		return "Manual"
 	default:
 		return "Alias ↑"
 	}
 }
 
-// ToggleField switches between Alias and LastSeen while preserving direction.
+// ToggleField cycles Alias → LastSeen → Manual → Alias, preserving direction between Alias and LastSeen.
 func (m SortMode) ToggleField() SortMode {
 	switch m {
 	case SortByAliasAsc:
 		return SortByLastSeenAsc
 	case SortByAliasDesc:
 		return SortByLastSeenDesc
-	case SortByLastSeenAsc:
+	case SortByLastSeenAsc, SortByLastSeenDesc:
+		return SortManual
+	case SortManual:
 		return SortByAliasAsc
-	case SortByLastSeenDesc:
-		return SortByAliasDesc
 	default:
 		return SortByAliasAsc
 	}
@@ -73,13 +76,37 @@ func (m SortMode) Reverse() SortMode {
 		return SortByLastSeenDesc
 	case SortByLastSeenDesc:
 		return SortByLastSeenAsc
+	case SortManual:
+		return SortManual
 	default:
 		return SortByAliasAsc
 	}
 }
 
+func hasManualOrder(servers []domain.Server) bool {
+	for i := range servers {
+		if servers[i].Order > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// manualLess orders servers by their stored manual position; servers without one go last, by alias.
+func manualLess(si, sj domain.Server) bool {
+	oi, oj := si.Order, sj.Order
+	if (oi == 0) != (oj == 0) {
+		return oi != 0
+	}
+	if oi != oj {
+		return oi < oj
+	}
+	return strings.ToLower(si.Alias) < strings.ToLower(sj.Alias)
+}
+
 // sortServersForUI sorts servers according to the rules required by the UI.
-// Pinned servers are always at the top, ordered by pinned date (newest first).
+// Pinned servers are always at the top, ordered by pinned date (newest first),
+// or by manual position in manual mode.
 // Unpinned servers are sorted by the selected mode. "Never" (zero time) goes to
 // the bottom when sorting by last seen asc/desc accordingly. Ties break by Alias asc.
 func sortServersForUI(servers []domain.Server, mode SortMode) {
@@ -89,6 +116,9 @@ func sortServersForUI(servers []domain.Server, mode SortMode) {
 		pi, pj := !si.PinnedAt.IsZero(), !sj.PinnedAt.IsZero()
 		if pi != pj {
 			return pi
+		}
+		if mode == SortManual {
+			return manualLess(si, sj)
 		}
 		if pi && pj { // both pinned: newer pinned first, tie-break alias
 			if !si.PinnedAt.Equal(sj.PinnedAt) {

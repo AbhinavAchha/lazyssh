@@ -299,6 +299,7 @@ func (r *Repository) mergeMetadata(servers []domain.Server, metadata map[string]
 		if meta, exists := metadata[server.Alias]; exists {
 			servers[i].Tags = meta.Tags
 			servers[i].SSHCount = meta.SSHCount
+			servers[i].Order = meta.Order
 
 			if meta.LastSeen != "" {
 				if lastSeen, err := time.Parse(time.RFC3339, meta.LastSeen); err == nil {

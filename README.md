@@ -24,7 +24,7 @@ With lazyssh, you can quickly navigate, connect, manage, and transfer files betw
 - 🔍 Fuzzy search by alias, IP, or tags.
 - 🖥 One‑keypress SSH into the selected server (Enter).
 - 🏷 Tag servers (e.g., prod, dev, test) for quick filtering.
-- ↕️ Sort by alias or last SSH (toggle + reverse).
+- ↕️ Sort by alias or last SSH (toggle + reverse), or arrange servers manually.
 
 ### Advanced SSH Configuration
 - 🔗 Port forwarding (LocalForward, RemoteForward, DynamicForward).
@@ -162,22 +162,24 @@ make run
 
 ## ⌨️ Key Bindings
 
-| Key   | Action                        |
-| ----- | ----------------------------- |
-| /     | Toggle search bar             |
-| ↑↓/jk | Navigate servers              |
-| Enter | SSH into selected server      |
-| c     | Copy SSH command to clipboard |
-| g     | Ping selected server          |
-| r     | Refresh background data       |
-| a     | Add server                    |
-| e     | Edit server                   |
-| t     | Edit tags                     |
-| d     | Delete server                 |
-| p     | Pin/Unpin server              |
-| s     | Toggle sort field             |
-| S     | Reverse sort order            |
-| q     | Quit                          |
+| Key          | Action                                       |
+| ------------ | -------------------------------------------- |
+| /            | Toggle search bar                            |
+| ↑↓/jk        | Navigate servers                             |
+| 0-9          | Jump to server by number                     |
+| Shift+↑↓/KJ  | Move server up/down (switches to manual)     |
+| Enter        | SSH into selected server                     |
+| c            | Copy SSH command to clipboard                |
+| g            | Ping selected server                         |
+| r            | Refresh background data                      |
+| a            | Add server                                   |
+| e            | Edit server                                  |
+| t            | Edit tags                                    |
+| d            | Delete server                                |
+| p            | Pin/Unpin server                             |
+| s            | Cycle sort field (alias / last SSH / manual) |
+| S            | Reverse sort order                           |
+| q            | Quit                                         |
 
 **In Server Form:**
 | Key    | Action               |

@@ -160,6 +160,11 @@ func (r *Repository) SetPinned(alias string, pinned bool) error {
 	return r.metadataManager.setPinned(alias, pinned)
 }
 
+// SetOrder stores the manual display order of servers, in the order the aliases are given.
+func (r *Repository) SetOrder(aliases []string) error {
+	return r.metadataManager.setOrder(aliases)
+}
+
 // RecordSSH increments the SSH access count and updates the last seen timestamp for a server.
 func (r *Repository) RecordSSH(alias string) error {
 	return r.metadataManager.recordSSH(alias)
