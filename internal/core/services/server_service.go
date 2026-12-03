@@ -74,6 +74,33 @@ func (s *serverService) ListServers(query string) ([]domain.Server, error) {
 	return servers, nil
 }
 
+// ListGroups returns the server groups, one per SSH config file.
+func (s *serverService) ListGroups() ([]domain.Group, error) {
+	groups, err := s.serverRepository.ListGroups()
+	if err != nil {
+		s.logger.Errorw("failed to list groups", "error", err)
+	}
+	return groups, err
+}
+
+// CollapsedGroups returns the groups collapsed in the server list.
+func (s *serverService) CollapsedGroups() ([]string, error) {
+	groups, err := s.serverRepository.CollapsedGroups()
+	if err != nil {
+		s.logger.Errorw("failed to load collapsed groups", "error", err)
+	}
+	return groups, err
+}
+
+// SetGroupCollapsed remembers whether a group is collapsed in the server list.
+func (s *serverService) SetGroupCollapsed(group string, collapsed bool) error {
+	err := s.serverRepository.SetGroupCollapsed(group, collapsed)
+	if err != nil {
+		s.logger.Errorw("failed to save collapsed group", "error", err, "group", group)
+	}
+	return err
+}
+
 // validateServer performs core validation of server fields.
 func validateServer(srv domain.Server) error {
 	if strings.TrimSpace(srv.Alias) == "" {

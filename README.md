@@ -14,6 +14,7 @@ With lazyssh, you can quickly navigate, connect, manage, and transfer files betw
 
 ### Server Management
 - 📜 Read & display servers from your `~/.ssh/config` in a scrollable list.
+- 🗂 Group servers by config file: every file pulled in with `Include` becomes a collapsible group. Add servers to a group, move them between groups, or create a new group (`~/.ssh/config.d/<name>`) from the server form.
 - ➕ Add a new server from the UI with comprehensive SSH configuration options.
 - ✏ Edit existing server entries directly from the UI with a tabbed interface.
 - 🗑 Delete server entries safely.
@@ -168,8 +169,9 @@ make run
 | /            | Toggle search bar                                    |
 | ↑↓/jk        | Navigate servers                                     |
 | 0-9          | Jump to server by number                             |
+| Space        | Collapse/expand the selected group                   |
 | Shift+↑↓/KJ  | Move server up/down (switches to manual)             |
-| Enter        | SSH into selected server                             |
+| Enter        | SSH into selected server (toggles a group header)    |
 | c            | Copy SSH command to clipboard                        |
 | g            | Ping selected server                                 |
 | r            | Refresh background data                              |

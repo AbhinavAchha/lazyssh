@@ -35,13 +35,14 @@ var helpSections = []helpSection{
 		keys: [][2]string{
 			{"↑↓ / j k", "Move selection"},
 			{"0-9", "Jump to server by number"},
+			{"Space", "Collapse / expand group"},
 			{"/", "Search"},
 		},
 	},
 	{
 		title: "Connect",
 		keys: [][2]string{
-			{"Enter", "SSH into selected server"},
+			{"Enter", "SSH into server / toggle group"},
 			{"f", "Port forward"},
 			{"x", "Stop forwarding"},
 			{"c", "Copy SSH command"},
@@ -52,7 +53,7 @@ var helpSections = []helpSection{
 		title: "Manage",
 		keys: [][2]string{
 			{"a", "Add server"},
-			{"e", "Edit server"},
+			{"e", "Edit server (Group field moves it)"},
 			{"t", "Edit tags"},
 			{"d", "Delete server"},
 			{"p", "Pin / unpin"},

@@ -215,6 +215,46 @@ func (sd *ServerDetails) UpdateServer(server domain.Server) {
 	sd.TextView.SetText(text)
 }
 
+func (sd *ServerDetails) ShowGroup(group domain.Group, members []domain.Server, collapsed bool) {
+	var (
+		sessions, failing int
+		total             time.Duration
+		lastUsed          domain.Server
+	)
+	for _, s := range members {
+		sessions += s.SSHCount
+		total += s.Stats.TotalSessionTime
+		if s.Failing() {
+			failing++
+		}
+		if s.LastSeen.After(lastUsed.LastSeen) {
+			lastUsed = s
+		}
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "[::b]%s[-]\n\n[::b]Group:[-]\n", tview.Escape(group.Name))
+	fmt.Fprintf(&b, "  File: [white]%s[-]\n", tview.Escape(group.File))
+	fmt.Fprintf(&b, "  Servers: [white]%d[-]\n", len(members))
+	fmt.Fprintf(&b, "  Sessions: [white]%d[-]\n", sessions)
+	if total > 0 {
+		fmt.Fprintf(&b, "  Time spent: [white]%s[-]\n", formatSpan(total))
+	}
+	if !lastUsed.LastSeen.IsZero() {
+		fmt.Fprintf(&b, "  Last used: [white]%s[-] (%s)\n", tview.Escape(lastUsed.Alias), humanizeDuration(lastUsed.LastSeen))
+	}
+	if failing > 0 {
+		fmt.Fprintf(&b, "  Failing: [%s]%d[-]\n", colorFailure, failing)
+	}
+
+	action := "collapse"
+	if collapsed {
+		action = "expand"
+	}
+	fmt.Fprintf(&b, "\n[%s]Enter/Space to %s · a to add a server here · e on a server to move it between groups[-]", colorMuted, action)
+	sd.TextView.SetText(b.String())
+}
+
 func (sd *ServerDetails) ShowEmpty() {
 	sd.TextView.SetText("No servers match the current filter.")
 }

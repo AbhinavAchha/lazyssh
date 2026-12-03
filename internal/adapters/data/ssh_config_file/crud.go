@@ -16,6 +16,7 @@ package ssh_config_file
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/Adembc/lazyssh/internal/core/domain"
@@ -28,6 +29,9 @@ const (
 	BackupSuffix       = "lazyssh.backup"
 	SSHConfigPerms     = 0o600
 	OriginalBackupName = "config.original.backup"
+
+	defaultSSHPort = 22
+	defaultIndent  = 4
 )
 
 // filterServers filters servers based on the query string.
@@ -49,6 +53,7 @@ func (r *Repository) matchesQuery(server domain.Server, query string) bool {
 	fields := []string{
 		strings.ToLower(server.Host),
 		strings.ToLower(server.User),
+		strings.ToLower(server.Group),
 	}
 	for _, tag := range server.Tags {
 		fields = append(fields, strings.ToLower(tag))
@@ -64,11 +69,6 @@ func (r *Repository) matchesQuery(server domain.Server, query string) bool {
 	}
 
 	return false
-}
-
-// serverExists checks if a server with the given alias already exists in the config.
-func (r *Repository) serverExists(cfg *ssh_config.Config, alias string) bool {
-	return r.findHostByAlias(cfg, alias) != nil
 }
 
 // findHostByAlias finds a host by its alias in the SSH config.
@@ -105,7 +105,7 @@ func (r *Repository) createHostFromServer(server domain.Server) *ssh_config.Host
 	// Basic config - always present
 	r.addKVNodeIfNotEmpty(host, "HostName", server.Host)
 	r.addKVNodeIfNotEmpty(host, "User", server.User)
-	if server.Port != 0 {
+	if server.Port != 0 && server.Port != defaultSSHPort {
 		r.addKVNodeIfNotEmpty(host, "Port", fmt.Sprintf("%d", server.Port))
 	}
 	for _, identityFile := range server.IdentityFiles {
@@ -197,9 +197,48 @@ func (r *Repository) addKVNodeIfNotEmpty(host *ssh_config.Host, key, value strin
 	kvNode := &ssh_config.KV{
 		Key:          key,
 		Value:        value,
-		LeadingSpace: 4,
+		LeadingSpace: hostIndent(host),
 	}
 	r.insertKVNodeAfterLastKV(host, kvNode)
+}
+
+// hostIndent returns the indentation of the host's existing settings, so added lines line up.
+func hostIndent(host *ssh_config.Host) int {
+	if indent, ok := firstKVIndent(host); ok {
+		return indent
+	}
+	return defaultIndent
+}
+
+// configIndent returns the indentation used by the first setting in the file, for new hosts.
+func configIndent(cfg *ssh_config.Config) int {
+	for _, host := range cfg.Hosts {
+		if host.Implicit {
+			continue
+		}
+		if indent, ok := firstKVIndent(host); ok {
+			return indent
+		}
+	}
+	return defaultIndent
+}
+
+func firstKVIndent(host *ssh_config.Host) (int, bool) {
+	for _, node := range host.Nodes {
+		if kv, ok := node.(*ssh_config.KV); ok {
+			return kv.LeadingSpace, true
+		}
+	}
+	return 0, false
+}
+
+// setIndent re-indents every setting of a host, used when a host is created for a specific file.
+func setIndent(host *ssh_config.Host, indent int) {
+	for _, node := range host.Nodes {
+		if kv, ok := node.(*ssh_config.KV); ok {
+			kv.LeadingSpace = indent
+		}
+	}
 }
 
 // insertKVNodeAfterLastKV inserts a KV node immediately after the last existing KV node in the host.
@@ -260,16 +299,11 @@ func removeNodesByKey(nodes []ssh_config.Node, key string) []ssh_config.Node {
 
 // updateHostNodes updates the nodes of an existing host with new server details.
 func (r *Repository) updateHostNodes(host *ssh_config.Host, newServer domain.Server) {
-	// Handle Port - include if explicitly set (even if it's 22)
-	portValue := ""
-	if newServer.Port != 0 {
-		portValue = fmt.Sprintf("%d", newServer.Port)
-	}
+	r.updatePort(host, newServer.Port)
 
 	updates := map[string]string{
 		"hostname":                        newServer.Host,
 		"user":                            newServer.User,
-		"port":                            portValue,
 		"proxycommand":                    newServer.ProxyCommand,
 		"proxyjump":                       newServer.ProxyJump,
 		"remotecommand":                   newServer.RemoteCommand,
@@ -376,6 +410,26 @@ func (r *Repository) updateHostNodes(host *ssh_config.Host, newServer domain.Ser
 	}
 }
 
+// updatePort writes the Port line unless it would only restate ssh's default. An existing Port
+// line is always kept and updated, since an explicit 22 can override a later `Host *` block.
+func (r *Repository) updatePort(host *ssh_config.Host, port int) {
+	switch {
+	case port == 0:
+		r.removeKVNode(host, "port")
+	case port != defaultSSHPort || r.hasKVNode(host, "port"):
+		r.updateOrAddKVNode(host, "port", strconv.Itoa(port))
+	}
+}
+
+func (r *Repository) hasKVNode(host *ssh_config.Host, key string) bool {
+	for _, node := range host.Nodes {
+		if kv, ok := node.(*ssh_config.KV); ok && strings.EqualFold(kv.Key, key) {
+			return true
+		}
+	}
+	return false
+}
+
 // updateOrAddKVNode updates an existing key-value node or adds a new one if it doesn't exist.
 func (r *Repository) updateOrAddKVNode(host *ssh_config.Host, key, newValue string) {
 	// Try to update existing node
@@ -391,7 +445,7 @@ func (r *Repository) updateOrAddKVNode(host *ssh_config.Host, key, newValue stri
 	kvNode := &ssh_config.KV{
 		Key:          r.getProperKeyCase(key),
 		Value:        newValue,
-		LeadingSpace: 4,
+		LeadingSpace: hostIndent(host),
 	}
 	r.insertKVNodeAfterLastKV(host, kvNode)
 }
@@ -562,14 +616,4 @@ func (r *Repository) convertCLIForwardToConfigFormat(forward string) string {
 
 	// If no split point found, return as-is
 	return forward
-}
-
-// removeHostByAlias removes a host by its alias from the list of hosts.
-func (r *Repository) removeHostByAlias(hosts []*ssh_config.Host, alias string) []*ssh_config.Host {
-	for i, host := range hosts {
-		if r.hostContainsPattern(host, alias) {
-			return append(hosts[:i], hosts[i+1:]...)
-		}
-	}
-	return hosts
 }

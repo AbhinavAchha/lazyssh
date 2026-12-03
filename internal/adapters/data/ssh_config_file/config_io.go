@@ -23,10 +23,10 @@ import (
 	"github.com/kevinburke/ssh_config"
 )
 
-// loadConfig reads and parses the SSH config file.
+// loadConfigFile reads and parses an SSH config file.
 // If the file does not exist, it returns an empty config without error to support first-run behavior.
-func (r *Repository) loadConfig() (*ssh_config.Config, error) {
-	file, err := r.fileSystem.Open(r.configPath)
+func (r *Repository) loadConfigFile(path string) (*ssh_config.Config, error) {
+	file, err := r.fileSystem.Open(path)
 	if err != nil {
 		if r.fileSystem.IsNotExist(err) {
 			return &ssh_config.Config{Hosts: []*ssh_config.Host{}}, nil
@@ -47,9 +47,12 @@ func (r *Repository) loadConfig() (*ssh_config.Config, error) {
 	return cfg, nil
 }
 
-// saveConfig writes the SSH config back to the file with atomic operations and backup management.
-func (r *Repository) saveConfig(cfg *ssh_config.Config) error {
-	configDir := filepath.Dir(r.configPath)
+// saveConfigFile writes an SSH config to path with atomic operations and backup management.
+func (r *Repository) saveConfigFile(path string, cfg *ssh_config.Config) error {
+	configDir := filepath.Dir(path)
+	if err := os.MkdirAll(configDir, 0o700); err != nil {
+		return fmt.Errorf("failed to create config directory: %w", err)
+	}
 
 	tempFile, err := r.createTempFile(configDir)
 	if err != nil {
@@ -67,19 +70,19 @@ func (r *Repository) saveConfig(cfg *ssh_config.Config) error {
 	}
 
 	// Ensure a one-time original backup exists before any modifications managed by lazyssh.
-	if err := r.createOriginalBackupIfNeeded(); err != nil {
+	if err := r.createOriginalBackupIfNeeded(path); err != nil {
 		return fmt.Errorf("failed to create original backup: %w", err)
 	}
 
-	if err := r.createBackup(); err != nil {
+	if err := r.createBackup(path); err != nil {
 		return fmt.Errorf("failed to create backup: %w", err)
 	}
 
-	if err := r.fileSystem.Rename(tempFile, r.configPath); err != nil {
+	if err := r.fileSystem.Rename(tempFile, path); err != nil {
 		return fmt.Errorf("failed to atomically replace config file: %w", err)
 	}
 
-	r.logger.Infof("SSH config successfully updated: %s", r.configPath)
+	r.logger.Infof("SSH config successfully updated: %s", path)
 	return nil
 }
 

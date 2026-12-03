@@ -412,6 +412,15 @@ var fieldHelpData = map[string]FieldHelp{
 		Category:    "Basic",
 	},
 
+	"Group": {
+		Field:       "Group",
+		Description: "The config file this server lives in. 'config' is ~/.ssh/config; other groups are files pulled in with Include. Pick an existing group to move the server there, or type a new name to create ~/.ssh/config.d/<name> (lazyssh adds 'Include config.d/*' to ~/.ssh/config if needed).",
+		Syntax:      "group-name",
+		Examples:    []string{"config", "work", "homelab"},
+		Default:     "config",
+		Category:    "Basic",
+	},
+
 	// Connection - IP and Address fields
 	"IPQoS": {
 		Field:       "IPQoS",

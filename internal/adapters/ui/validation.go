@@ -85,7 +85,7 @@ func (v *ValidationState) GetAllErrors() []string {
 
 	// Define field order for consistent error display
 	fieldOrder := []string{
-		"Alias", "Host", "Port", "User", "Keys", "Tags",
+		"Alias", "Host", "Port", "User", "Keys", "Tags", "Group",
 		"ConnectTimeout", "ConnectionAttempts", "ServerAliveInterval", "ServerAliveCountMax",
 		"IPQoS", "BindAddress", "LocalForward", "RemoteForward", "DynamicForward",
 		"NumberOfPasswordPrompts", "CanonicalizeMaxDots", "EscapeChar",
@@ -152,6 +152,11 @@ func GetFieldValidators() map[string]fieldValidator {
 	validators["User"] = fieldValidator{
 		Pattern: regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9._-]*$`),
 		Message: "User must start with a letter and contain only letters, numbers, dots, hyphens, and underscores",
+	}
+	validators["Group"] = fieldValidator{
+		// Slashes appear in names of existing groups whose short names clash, e.g. "team/a/config".
+		Pattern: regexp.MustCompile(`^[a-zA-Z0-9._/-]+$`),
+		Message: "Group can only contain letters, numbers, dots, hyphens, and underscores",
 	}
 	validators["Keys"] = fieldValidator{
 		Validate: validateKeyPaths,

@@ -29,6 +29,8 @@ type Server struct {
 	SSHCount      int
 	Order         int
 	Stats         ServerStats
+	Group         string
+	ConfigFile    string
 
 	// Additional SSH config fields
 	// Connection and proxy settings

@@ -56,6 +56,9 @@ func (t *tui) handleGlobalKeys(event *tcell.EventKey) *tcell.EventKey {
 	case 'q':
 		t.handleQuit()
 		return nil
+	case ' ':
+		t.handleGroupToggle()
+		return nil
 	case '/':
 		t.handleSearchFocus()
 		return nil
@@ -128,11 +131,46 @@ func (t *tui) handleGlobalKeys(event *tcell.EventKey) *tcell.EventKey {
 	}
 
 	if event.Key() == tcell.KeyEnter {
-		t.handleServerConnect()
+		if t.serverList.HeaderSelected() {
+			t.handleGroupToggle()
+		} else {
+			t.handleServerConnect()
+		}
 		return nil
 	}
 
 	return event
+}
+
+func (t *tui) handleGroupToggle() {
+	if t.app.GetFocus() != t.serverList || len(t.groups) <= 1 {
+		return
+	}
+	group, ok := t.serverList.SelectedGroup()
+	if !ok {
+		return
+	}
+	query := t.currentQuery()
+	if query != "" {
+		t.showStatusTempColor("Clear the search to collapse groups", "#FFD580")
+		return
+	}
+
+	collapsed := !t.collapsedGroups[group]
+	if collapsed {
+		t.collapsedGroups[group] = true
+	} else {
+		delete(t.collapsedGroups, group)
+	}
+	_ = t.serverService.SetGroupCollapsed(group, collapsed)
+
+	servers, groups, err := t.loadServers(query)
+	if err != nil {
+		t.showStatusTempColor(fmt.Sprintf("Failed to load servers: %v", err), "#FF6B6B")
+		return
+	}
+	t.renderServers(servers, groups, query)
+	t.serverList.SelectGroupHeader(group)
 }
 
 func (t *tui) handleQuit() {
@@ -156,11 +194,14 @@ func (t *tui) handleServerMove(delta int) {
 	if !ok {
 		return
 	}
-	target := t.serverList.GetCurrentItem() + delta
-	if target < 0 || target >= len(t.serverList.servers) {
+	neighbor, ok := t.serverList.Neighbor(delta)
+	if !ok {
+		target := t.serverList.GetCurrentItem() + delta
+		if target >= 0 && target < t.serverList.GetItemCount() {
+			t.showStatusTempColor("To move a server to another group, edit it (e) and change its Group", "#FFD580")
+		}
 		return
 	}
-	neighbor := t.serverList.servers[target]
 	if server.PinnedAt.IsZero() != neighbor.PinnedAt.IsZero() {
 		t.showStatusTempColor("Pinned and unpinned servers can't swap places", "#FFD580")
 		return
@@ -268,7 +309,7 @@ func (t *tui) handleJumpDigit(digit rune) {
 	}
 	t.jumpLastKey = time.Now()
 
-	count := t.serverList.GetItemCount()
+	count := t.serverList.ServerCount()
 	n, _ := strconv.Atoi(t.jumpBuffer + string(digit))
 	if n < 1 || n > count {
 		n = int(digit - '0')
@@ -278,7 +319,7 @@ func (t *tui) handleJumpDigit(digit rune) {
 		return
 	}
 
-	t.serverList.SetCurrentItem(n - 1)
+	t.serverList.SelectSerial(n)
 	t.jumpBuffer = strconv.Itoa(n)
 	if n*10 > count {
 		t.jumpBuffer = ""
@@ -286,12 +327,8 @@ func (t *tui) handleJumpDigit(digit rune) {
 }
 
 func (t *tui) handleSearchInput(query string) {
-	filtered, _ := t.serverService.ListServers(query)
-	sortServersForUI(filtered, t.sortMode)
-	t.serverList.UpdateServers(filtered)
-	if len(filtered) == 0 {
-		t.details.ShowEmpty()
-	}
+	servers, groups, _ := t.loadServers(query)
+	t.renderServers(servers, groups, query)
 }
 
 func (t *tui) handleSearchFocus() {
@@ -351,9 +388,22 @@ func (t *tui) handleServerSelectionChange(server domain.Server) {
 	t.details.UpdateServer(server)
 }
 
+func (t *tui) groupNames() []string {
+	names := make([]string, 0, len(t.groups))
+	for _, g := range t.groups {
+		names = append(names, g.Name)
+	}
+	return names
+}
+
 func (t *tui) handleServerAdd() {
+	defaultGroup, ok := t.serverList.SelectedGroup()
+	if !ok {
+		defaultGroup = domain.MainGroup
+	}
 	form := NewServerForm(ServerFormAdd, nil).
 		SetApp(t.app).
+		SetGroups(t.groupNames(), defaultGroup).
 		SetVersionInfo(t.version, t.commit).
 		OnSave(t.handleServerSave).
 		OnCancel(t.handleFormCancel)
@@ -364,6 +414,7 @@ func (t *tui) handleServerEdit() {
 	if server, ok := t.serverList.GetSelectedServer(); ok {
 		form := NewServerForm(ServerFormEdit, &server).
 			SetApp(t.app).
+			SetGroups(t.groupNames(), server.Group).
 			SetVersionInfo(t.version, t.commit).
 			OnSave(t.handleServerSave).
 			OnCancel(t.handleFormCancel)
@@ -434,35 +485,25 @@ func (t *tui) handleModalClose() {
 // handleRefreshBackground refreshes the server list in the background without leaving the current screen.
 // It preserves the current search query and selection, shows transient status, and avoids concurrent runs.
 func (t *tui) handleRefreshBackground() {
-	currentIdx := t.serverList.GetCurrentItem()
-	query := ""
-	if t.searchBar != nil {
-		query = t.searchBar.InputField.GetText()
-	}
+	query := t.currentQuery()
 
 	t.showStatusTemp("Refreshing…")
 
-	go func(prevIdx int, q string) {
-		servers, err := t.serverService.ListServers(q)
+	go func(q string) {
+		servers, groups, err := t.loadServers(q)
 		if err != nil {
 			t.app.QueueUpdateDraw(func() {
 				t.showStatusTempColor(fmt.Sprintf("Refresh failed: %v", err), "#FF6B6B")
 			})
 			return
 		}
-		sortServersForUI(servers, t.sortMode)
 		t.app.QueueUpdateDraw(func() {
-			t.serverList.UpdateServers(servers)
-			// Try to restore selection if still valid
-			if prevIdx >= 0 && prevIdx < t.serverList.List.GetItemCount() {
-				t.serverList.SetCurrentItem(prevIdx)
-				if srv, ok := t.serverList.GetSelectedServer(); ok {
-					t.details.UpdateServer(srv)
-				}
-			}
+			restore := t.selectionRestorer()
+			t.renderServers(servers, groups, q)
+			restore()
 			t.showStatusTemp(fmt.Sprintf("Refreshed %d servers", len(servers)))
 		})
-	}(currentIdx, query)
+	}(query)
 }
 
 // =============================================================================
@@ -711,18 +752,35 @@ func (t *tui) blurSearchBar() {
 // Internal Operations (perform actual work)
 // =============================================================================
 
+func (t *tui) currentQuery() string {
+	if t.searchBar == nil {
+		return ""
+	}
+	return t.searchBar.InputField.GetText()
+}
+
 func (t *tui) refreshServerList() {
-	query := ""
-	if t.searchBar != nil {
-		query = t.searchBar.InputField.GetText()
+	query := t.currentQuery()
+	servers, groups, err := t.loadServers(query)
+	if err != nil {
+		t.showStatusTempColor(fmt.Sprintf("Failed to load servers: %v", err), "#FF6B6B")
+		return
 	}
-	selected, hadSelection := t.serverList.GetSelectedServer()
-	filtered, _ := t.serverService.ListServers(query)
-	sortServersForUI(filtered, t.sortMode)
-	t.serverList.UpdateServers(filtered)
-	if hadSelection {
-		t.serverList.SelectAlias(selected.Alias)
+	restore := t.selectionRestorer()
+	t.renderServers(servers, groups, query)
+	restore()
+}
+
+// selectionRestorer captures the selected server or group header so it can be reselected
+// after the list is rebuilt.
+func (t *tui) selectionRestorer() func() {
+	if server, ok := t.serverList.GetSelectedServer(); ok {
+		return func() { t.serverList.SelectAlias(server.Alias) }
 	}
+	if group, ok := t.serverList.SelectedGroup(); ok {
+		return func() { t.serverList.SelectGroupHeader(group) }
+	}
+	return func() {}
 }
 
 func (t *tui) returnToMain() {

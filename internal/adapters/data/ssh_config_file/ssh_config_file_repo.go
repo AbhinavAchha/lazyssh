@@ -16,6 +16,8 @@ package ssh_config_file
 
 import (
 	"fmt"
+	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/Adembc/lazyssh/internal/core/domain"
@@ -27,6 +29,7 @@ import (
 // Repository implements ServerRepository interface for SSH config file operations.
 type Repository struct {
 	configPath      string
+	stateDir        string
 	fileSystem      FileSystem
 	metadataManager *metadataManager
 	logger          *zap.SugaredLogger
@@ -34,12 +37,7 @@ type Repository struct {
 
 // NewRepository creates a new SSH config repository.
 func NewRepository(logger *zap.SugaredLogger, configPath, metaDataPath string) ports.ServerRepository {
-	return &Repository{
-		logger:          logger,
-		configPath:      configPath,
-		fileSystem:      DefaultFileSystem{},
-		metadataManager: newMetadataManager(metaDataPath, logger),
-	}
+	return NewRepositoryWithFS(logger, configPath, metaDataPath, DefaultFileSystem{})
 }
 
 // NewRepositoryWithFS creates a new SSH config repository with a custom filesystem.
@@ -47,20 +45,21 @@ func NewRepositoryWithFS(logger *zap.SugaredLogger, configPath string, metaDataP
 	return &Repository{
 		logger:          logger,
 		configPath:      configPath,
+		stateDir:        filepath.Dir(metaDataPath),
 		fileSystem:      fs,
 		metadataManager: newMetadataManager(metaDataPath, logger),
 	}
 }
 
-// ListServers returns all servers matching the query pattern.
-// Empty query returns all servers.
+// ListServers returns all servers matching the query pattern, across the main config and
+// every included file. Empty query returns all servers.
 func (r *Repository) ListServers(query string) ([]domain.Server, error) {
-	cfg, err := r.loadConfig()
+	srcs, err := r.loadSources()
 	if err != nil {
-		return nil, fmt.Errorf("failed to load config: %w", err)
+		return nil, err
 	}
 
-	servers := r.toDomainServer(cfg)
+	servers := r.serversFromSources(srcs)
 	metadata, err := r.metadataManager.loadForServers(servers)
 	if err != nil {
 		r.logger.Warnf("Failed to load metadata: %v", err)
@@ -74,41 +73,66 @@ func (r *Repository) ListServers(query string) ([]domain.Server, error) {
 	return r.filterServers(servers, query), nil
 }
 
-// AddServer adds a new server to the SSH config.
-func (r *Repository) AddServer(server domain.Server) error {
-	cfg, err := r.loadConfig()
+// ListGroups returns the main config group followed by one group per included file.
+func (r *Repository) ListGroups() ([]domain.Group, error) {
+	srcs, err := r.loadSources()
 	if err != nil {
-		return fmt.Errorf("failed to load config: %w", err)
+		return nil, err
+	}
+	groups := make([]domain.Group, 0, len(srcs.list))
+	for _, src := range srcs.list {
+		groups = append(groups, domain.Group{Name: src.group, File: src.path})
+	}
+	return groups, nil
+}
+
+// AddServer adds a new server to the config file of its group, creating the group's file
+// (and the Include that pulls it in) when the group is new.
+func (r *Repository) AddServer(server domain.Server) error {
+	srcs, err := r.loadSources()
+	if err != nil {
+		return err
 	}
 
-	if r.serverExists(cfg, server.Alias) {
+	if _, existing := r.findHost(srcs, "", server.Alias); existing != nil {
 		return fmt.Errorf("server with alias '%s' already exists", server.Alias)
 	}
 
+	target, created, err := r.ensureGroup(srcs, server.Group)
+	if err != nil {
+		return err
+	}
 	host := r.createHostFromServer(server)
-	cfg.Hosts = append(cfg.Hosts, host)
+	setIndent(host, configIndent(target.cfg))
+	target.cfg.Hosts = append(target.cfg.Hosts, host)
 
-	if err := r.saveConfig(cfg); err != nil {
+	if err := r.saveConfigFile(target.path, target.cfg); err != nil {
 		r.logger.Warnf("Failed to save config while adding new server: %v", err)
 		return fmt.Errorf("failed to save config: %w", err)
+	}
+	if created {
+		if err := r.ensureIncluded(srcs, target.path); err != nil {
+			return err
+		}
 	}
 	return r.metadataManager.updateServer(server, server.Alias)
 }
 
-// UpdateServer updates an existing server in the SSH config.
+// UpdateServer updates an existing server in place, moving it to another group's file when
+// its group changed.
 func (r *Repository) UpdateServer(server domain.Server, newServer domain.Server) error {
-	cfg, err := r.loadConfig()
+	srcs, err := r.loadSources()
 	if err != nil {
-		return fmt.Errorf("failed to load config: %w", err)
+		return err
 	}
 
-	host := r.findHostByAlias(cfg, server.Alias)
+	src, host := r.findHost(srcs, server.ConfigFile, server.Alias)
 	if host == nil {
 		return fmt.Errorf("server with alias '%s' not found", server.Alias)
 	}
 
 	if server.Alias != newServer.Alias {
-		if r.serverExists(cfg, newServer.Alias) {
+		if _, existing := r.findHost(srcs, "", newServer.Alias); existing != nil {
 			return fmt.Errorf("server with alias '%s' already exists", newServer.Alias)
 		}
 
@@ -127,29 +151,60 @@ func (r *Repository) UpdateServer(server domain.Server, newServer domain.Server)
 
 	r.updateHostNodes(host, newServer)
 
-	if err := r.saveConfig(cfg); err != nil {
-		r.logger.Warnf("Failed to save config while updating server: %v", err)
-		return fmt.Errorf("failed to save config: %w", err)
+	targetGroup := newServer.Group
+	if targetGroup == "" {
+		targetGroup = src.group
+	}
+	if targetGroup == src.group {
+		if err := r.saveConfigFile(src.path, src.cfg); err != nil {
+			r.logger.Warnf("Failed to save config while updating server: %v", err)
+			return fmt.Errorf("failed to save config: %w", err)
+		}
+	} else if err := r.moveHost(srcs, src, host, targetGroup); err != nil {
+		return err
 	}
 	// Update metadata; pass old alias to allow inline migration
 	return r.metadataManager.updateServer(newServer, server.Alias)
 }
 
-// DeleteServer removes a server from the SSH config.
-func (r *Repository) DeleteServer(server domain.Server) error {
-	cfg, err := r.loadConfig()
+// moveHost moves a host block to another group's file. The target is written first, so a
+// failure part-way leaves the server duplicated rather than lost.
+func (r *Repository) moveHost(srcs *configSources, from *configSource, host *ssh_config.Host, group string) error {
+	target, created, err := r.ensureGroup(srcs, group)
 	if err != nil {
-		return fmt.Errorf("failed to load config: %w", err)
+		return err
+	}
+	target.cfg.Hosts = append(target.cfg.Hosts, host)
+	if err := r.saveConfigFile(target.path, target.cfg); err != nil {
+		return fmt.Errorf("failed to save config: %w", err)
+	}
+	if created {
+		if err := r.ensureIncluded(srcs, target.path); err != nil {
+			return err
+		}
 	}
 
-	initialCount := len(cfg.Hosts)
-	cfg.Hosts = r.removeHostByAlias(cfg.Hosts, server.Alias)
+	from.cfg.Hosts = removeHost(from.cfg.Hosts, host)
+	if err := r.saveConfigFile(from.path, from.cfg); err != nil {
+		return fmt.Errorf("failed to remove server from %s: %w", from.path, err)
+	}
+	return nil
+}
 
-	if len(cfg.Hosts) == initialCount {
+// DeleteServer removes a server from the config file it is defined in.
+func (r *Repository) DeleteServer(server domain.Server) error {
+	srcs, err := r.loadSources()
+	if err != nil {
+		return err
+	}
+
+	src, host := r.findHost(srcs, server.ConfigFile, server.Alias)
+	if host == nil {
 		return fmt.Errorf("server with alias '%s' not found", server.Alias)
 	}
+	src.cfg.Hosts = removeHost(src.cfg.Hosts, host)
 
-	if err := r.saveConfig(cfg); err != nil {
+	if err := r.saveConfigFile(src.path, src.cfg); err != nil {
 		r.logger.Warnf("Failed to save config while deleting server: %v", err)
 		return fmt.Errorf("failed to save config: %w", err)
 	}
@@ -159,6 +214,25 @@ func (r *Repository) DeleteServer(server domain.Server) error {
 // SetPinned sets or unsets the pinned status of a server.
 func (r *Repository) SetPinned(alias string, pinned bool) error {
 	return r.metadataManager.setPinned(alias, pinned)
+}
+
+// CollapsedGroups returns the names of groups collapsed in the server list.
+func (r *Repository) CollapsedGroups() ([]string, error) {
+	state, err := r.loadState()
+	return state.CollapsedGroups, err
+}
+
+// SetGroupCollapsed remembers whether a group is collapsed in the server list.
+func (r *Repository) SetGroupCollapsed(group string, collapsed bool) error {
+	state, err := r.loadState()
+	if err != nil {
+		return err
+	}
+	state.CollapsedGroups = slices.DeleteFunc(state.CollapsedGroups, func(g string) bool { return g == group })
+	if collapsed {
+		state.CollapsedGroups = append(state.CollapsedGroups, group)
+	}
+	return r.saveState(state)
 }
 
 // SetOrder stores the manual display order of servers, in the order the aliases are given.

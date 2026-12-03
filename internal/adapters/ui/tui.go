@@ -20,6 +20,7 @@ import (
 	"github.com/gdamore/tcell/v2"
 	"go.uber.org/zap"
 
+	"github.com/Adembc/lazyssh/internal/core/domain"
 	"github.com/Adembc/lazyssh/internal/core/ports"
 	"github.com/rivo/tview"
 )
@@ -48,6 +49,9 @@ type tui struct {
 	content *tview.Flex
 
 	sortMode SortMode
+
+	groups          []domain.Group
+	collapsedGroups map[string]bool
 
 	jumpBuffer  string
 	jumpLastKey time.Time
@@ -100,10 +104,11 @@ func (t *tui) buildComponents() *tui {
 		OnNavigate(t.handleSearchNavigate)
 	IsForwarding = t.serverService.IsForwarding
 
+	t.details = NewServerDetails()
 	t.serverList = NewServerList().
 		OnSelectionChange(t.handleServerSelectionChange).
+		OnGroupSelected(t.details.ShowGroup).
 		OnReturnToSearch(t.handleReturnToSearch)
-	t.details = NewServerDetails()
 	t.statusBar = NewStatusBar()
 
 	// default sort mode
@@ -137,15 +142,43 @@ func (t *tui) bindEvents() *tui {
 }
 
 func (t *tui) loadInitialData() *tui {
-	servers, _ := t.serverService.ListServers("")
+	t.collapsedGroups = make(map[string]bool)
+	collapsed, _ := t.serverService.CollapsedGroups()
+	for _, g := range collapsed {
+		t.collapsedGroups[g] = true
+	}
+
+	servers, groups, _ := t.loadServers("")
 	if hasManualOrder(servers) {
 		t.sortMode = SortManual
+		sortServersForUI(servers, t.sortMode)
 	}
-	sortServersForUI(servers, t.sortMode)
 	t.updateListTitle()
-	t.serverList.UpdateServers(servers)
+	t.renderServers(servers, groups, "")
 
 	return t
+}
+
+// loadServers lists the servers matching query, sorted by the current mode, and the groups.
+func (t *tui) loadServers(query string) ([]domain.Server, []domain.Group, error) {
+	servers, err := t.serverService.ListServers(query)
+	if err != nil {
+		return nil, nil, err
+	}
+	groups, err := t.serverService.ListGroups()
+	if err != nil {
+		return nil, nil, err
+	}
+	sortServersForUI(servers, t.sortMode)
+	return servers, groups, nil
+}
+
+func (t *tui) renderServers(servers []domain.Server, groups []domain.Group, query string) {
+	t.groups = groups
+	t.serverList.UpdateServers(servers, groups, t.collapsedGroups, query != "")
+	if t.serverList.GetItemCount() == 0 {
+		t.details.ShowEmpty()
+	}
 }
 
 func (t *tui) updateListTitle() {
