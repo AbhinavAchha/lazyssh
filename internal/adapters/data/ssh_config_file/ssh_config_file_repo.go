@@ -245,11 +245,6 @@ func (r *Repository) RecordSSH(alias string, session time.Duration) error {
 	return r.metadataManager.recordSSH(alias, session)
 }
 
-// RecordSSHFailure records a connection attempt that ssh itself could not complete.
-func (r *Repository) RecordSSHFailure(alias, reason string) error {
-	return r.metadataManager.recordSSHFailure(alias, reason)
-}
-
 // RecordPing records the result of a reachability check.
 func (r *Repository) RecordPing(alias string, up bool, latency time.Duration) error {
 	return r.metadataManager.recordPing(alias, up, latency)

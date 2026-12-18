@@ -102,15 +102,6 @@ func activityText(s domain.Server, now time.Time) string {
 	}
 
 	switch {
-	case st.FailCount == 0:
-		b.WriteString("  Failures: [white]0[-]\n")
-	case s.Failing():
-		fmt.Fprintf(&b, "  Failures: [%s]%d, last %s: %s[-]\n", colorFailure, st.FailCount, humanizeDuration(st.LastFailureAt), st.LastFailureReason)
-	default:
-		fmt.Fprintf(&b, "  Failures: [white]%d[-] (last %s)\n", st.FailCount, humanizeDuration(st.LastFailureAt))
-	}
-
-	switch {
 	case st.LastPingAt.IsZero():
 		b.WriteString("  Ping: never (press g)\n")
 	case st.LastPingUp:
@@ -135,9 +126,9 @@ func activityText(s domain.Server, now time.Time) string {
 // statsText renders the global statistics overlay.
 func statsText(servers []domain.Server, now time.Time) string {
 	var (
-		pinned, neverUsed, sessions, recent, forwards, failures int
-		totalTime                                               time.Duration
-		used, failing, stale                                    []domain.Server
+		pinned, neverUsed, sessions, recent, forwards int
+		totalTime                                     time.Duration
+		used, failing, stale                          []domain.Server
 	)
 	weekAgo := now.Add(-7 * 24 * time.Hour)
 	for _, s := range servers {
@@ -147,7 +138,6 @@ func statsText(servers []domain.Server, now time.Time) string {
 		sessions += s.SSHCount
 		recent += s.Stats.ConnectionsSince(weekAgo)
 		forwards += s.Stats.ForwardCount
-		failures += s.Stats.FailCount
 		totalTime += s.Stats.TotalSessionTime
 
 		switch {
@@ -178,7 +168,6 @@ func statsText(servers []domain.Server, now time.Time) string {
 	statsRow(&b, "Sessions", fmt.Sprintf("%d  [%s](%d in last 7 days)[-]", sessions, colorMuted, recent))
 	statsRow(&b, "Time connected", formatSpan(totalTime))
 	statsRow(&b, "Port forwards", fmt.Sprintf("%d", forwards))
-	statsRow(&b, "Failed attempts", fmt.Sprintf("%d", failures))
 
 	statsHeading(&b, "Most used")
 	statsList(&b, used, "No sessions recorded yet", func(s domain.Server) string {
@@ -194,9 +183,6 @@ func statsText(servers []domain.Server, now time.Time) string {
 
 	statsHeading(&b, "Failing")
 	statsList(&b, failing, "Nothing failing", func(s domain.Server) string {
-		if s.Stats.LastFailureAt.After(s.Stats.LastPingAt) {
-			return fmt.Sprintf("[%s]ssh failed %s[-]  [%s]%s[-]", colorFailure, humanizeDuration(s.Stats.LastFailureAt), colorMuted, s.Stats.LastFailureReason)
-		}
 		return fmt.Sprintf("[%s]ping down %s[-]", colorFailure, humanizeDuration(s.Stats.LastPingAt))
 	})
 

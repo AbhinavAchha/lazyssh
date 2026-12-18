@@ -221,9 +221,6 @@ func (s *serverService) runSSH(alias string, extraArgs []string) error {
 	remoteExit := errors.As(err, &exitErr) && exitErr.ExitCode() != sshConnectionFailedExitCode
 	if err != nil && !remoteExit {
 		s.logger.Errorw("ssh connection failed", "alias", alias, "error", err)
-		if recErr := s.serverRepository.RecordSSHFailure(alias, err.Error()); recErr != nil {
-			s.logger.Errorw("failed to record ssh failure", "alias", alias, "error", recErr)
-		}
 		return err
 	}
 

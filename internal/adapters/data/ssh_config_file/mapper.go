@@ -321,17 +321,14 @@ func (r *Repository) mergeMetadata(servers []domain.Server, metadata map[string]
 
 func statsFromMetadata(meta ServerMetadata) domain.ServerStats {
 	stats := domain.ServerStats{
-		AddedAt:           parseRFC3339(meta.AddedAt),
-		TotalSessionTime:  time.Duration(meta.TotalSessionSeconds) * time.Second,
-		LastSessionTime:   time.Duration(meta.LastSessionSeconds) * time.Second,
-		FailCount:         meta.FailCount,
-		LastFailureAt:     parseRFC3339(meta.LastFailureAt),
-		LastFailureReason: meta.LastFailureReason,
-		LastPingAt:        parseRFC3339(meta.LastPingAt),
-		LastPingUp:        meta.LastPingUp,
-		LastPingLatency:   time.Duration(meta.LastPingMs) * time.Millisecond,
-		LastUpAt:          parseRFC3339(meta.LastUpAt),
-		ForwardCount:      meta.ForwardCount,
+		AddedAt:          parseRFC3339(meta.AddedAt),
+		TotalSessionTime: time.Duration(meta.TotalSessionSeconds) * time.Second,
+		LastSessionTime:  time.Duration(meta.LastSessionSeconds) * time.Second,
+		LastPingAt:       parseRFC3339(meta.LastPingAt),
+		LastPingUp:       meta.LastPingUp,
+		LastPingLatency:  time.Duration(meta.LastPingMs) * time.Millisecond,
+		LastUpAt:         parseRFC3339(meta.LastUpAt),
+		ForwardCount:     meta.ForwardCount,
 	}
 	for _, s := range meta.History {
 		if t := parseRFC3339(s); !t.IsZero() {

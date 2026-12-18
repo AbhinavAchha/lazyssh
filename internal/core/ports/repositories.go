@@ -31,7 +31,6 @@ type ServerRepository interface {
 	SetPinned(alias string, pinned bool) error
 	SetOrder(aliases []string) error
 	RecordSSH(alias string, session time.Duration) error
-	RecordSSHFailure(alias, reason string) error
 	RecordPing(alias string, up bool, latency time.Duration) error
 	RecordForward(alias string, settings domain.ForwardSettings) error
 }

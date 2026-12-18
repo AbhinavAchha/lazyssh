@@ -27,10 +27,6 @@ type ServerStats struct {
 	LastSessionTime  time.Duration
 	ConnectHistory   []time.Time
 
-	FailCount         int
-	LastFailureAt     time.Time
-	LastFailureReason string
-
 	LastPingAt      time.Time
 	LastPingUp      bool
 	LastPingLatency time.Duration
@@ -50,19 +46,10 @@ type ForwardSettings struct {
 	Mode        string
 }
 
-// Failing reports whether the most recent signal about the server (connection, failed
-// connection attempt or ping) was a failure.
+// Failing reports whether the most recent signal about the server (connection or ping)
+// was a failed ping.
 func (s Server) Failing() bool {
-	latest := s.LastSeen
-	failing := false
-	if s.Stats.LastFailureAt.After(latest) {
-		latest = s.Stats.LastFailureAt
-		failing = true
-	}
-	if s.Stats.LastPingAt.After(latest) {
-		failing = !s.Stats.LastPingUp
-	}
-	return failing
+	return s.Stats.LastPingAt.After(s.LastSeen) && !s.Stats.LastPingUp
 }
 
 // ConnectionsSince counts recorded connections at or after t.

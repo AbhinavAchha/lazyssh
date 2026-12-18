@@ -38,10 +38,6 @@ type ServerMetadata struct {
 	LastSessionSeconds  int64    `json:"last_session_seconds,omitempty"`
 	History             []string `json:"history,omitempty"`
 
-	FailCount         int    `json:"fail_count,omitempty"`
-	LastFailureAt     string `json:"last_failure_at,omitempty"`
-	LastFailureReason string `json:"last_failure_reason,omitempty"`
-
 	LastPingAt string `json:"last_ping_at,omitempty"`
 	LastPingUp bool   `json:"last_ping_up,omitempty"`
 	LastPingMs int64  `json:"last_ping_ms,omitempty"`
@@ -272,14 +268,6 @@ func (m *metadataManager) recordSSH(alias string, session time.Duration) error {
 		if extra := len(meta.History) - domain.MaxConnectHistory; extra > 0 {
 			meta.History = meta.History[extra:]
 		}
-	})
-}
-
-func (m *metadataManager) recordSSHFailure(alias, reason string) error {
-	return m.update("recordSSHFailure", alias, func(meta *ServerMetadata) {
-		meta.FailCount++
-		meta.LastFailureAt = time.Now().Format(time.RFC3339)
-		meta.LastFailureReason = reason
 	})
 }
 

@@ -20,7 +20,7 @@ With lazyssh, you can quickly navigate, connect, manage, and transfer files betw
 - 🗑 Delete server entries safely.
 - 📌 Pin / unpin servers to keep favorites at the top.
 - 🏓 Ping server to check status.
-- 📊 Usage statistics: session time, connection failures, ping history, 14-day activity and a global stats screen.
+- 📊 Usage statistics: session time, ping history, 14-day activity and a global stats screen.
 
 ### Quick Server Navigation
 - 🔍 Fuzzy search by alias, IP, or tags.
